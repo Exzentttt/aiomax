@@ -1,5 +1,4 @@
 import logging
-from copy import deepcopy
 from typing import Callable, Optional
 
 from . import exceptions
@@ -86,8 +85,20 @@ class Router:
     def handlers(self) -> dict[str, list[Handler]]:
         """
         Returns all handlers in this and all the child routers.
+
+        Returns a shallow copy of internal handler lists to prevent callers
+        from accidentally mutating ``_handlers`` via the returned dict.
+
+        Note: previously this used ``deepcopy(self._handlers)``, but that
+        broke any class-based router whose handlers are bound methods and
+        whose ``self`` references an ``aiomax.Bot`` (the bot's
+        ``aiohttp.ClientSession`` contains a ``_contextvars.Context`` which
+        cannot be pickled). A shallow copy is sufficient — handlers are
+        callables and never need to be cloned.
         """
-        out = deepcopy(self._handlers)
+        out: dict[str, list[Handler]] = {
+            k: list(v) for k, v in self._handlers.items()
+        }
 
         for router in self.routers:
             for handler_type in out:
@@ -99,8 +110,14 @@ class Router:
     def commands(self) -> dict[str, list[CommandHandler]]:
         """
         Returns all commands in this and all the child routers.
+
+        Returns a shallow copy for the same reason as ``handlers``: deep
+        cloning bound methods clones their owner, which fails on routers
+        that hold a reference to ``aiomax.Bot``.
         """
-        out = deepcopy(self._commands)
+        out: dict[str, list[CommandHandler]] = {
+            k: list(v) for k, v in self._commands.items()
+        }
         for router in self.routers:
             out.update(router.commands)
         return out
